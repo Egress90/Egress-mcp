@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    name: typecheck, lint, test, build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      # Until @egress90/sdk is published to npm, the SDK is a sibling checkout (package.json uses file:../Egress-sdk).
+      - uses: actions/checkout@v4
+        with:
+          path: Egress-mcp
+      - uses: actions/checkout@v4
+        with:
+          repository: Egress90/Egress-sdk
+          path: Egress-sdk
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Build the SDK
+        working-directory: Egress-sdk
+        run: |
+          npm ci
+          npm run build
+      - working-directory: Egress-mcp
+        run: npm ci
+      - working-directory: Egress-mcp
+        run: npm run typecheck
+      - working-directory: Egress-mcp
+        run: npm run lint
+      - working-directory: Egress-mcp
+        run: npm test
+      - working-directory: Egress-mcp
+        run: npm run build
