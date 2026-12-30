@@ -1,0 +1,47 @@
+# Egress policy file. Humans own this file; the agent can only read its effects.
+# Copy to policy.yaml and point EGRESS_POLICY at it. Amounts are decimal strings (max 7 places)
+# in the Stellar asset that is sent to the anchor, keyed by asset code.
+
+# Optional. Defaults to the Stellar testnet. Mainnet passphrases are refused in this release.
+network:
+  passphrase: "Test SDF Network ; September 2015"
+  horizonUrl: "https://horizon-testnet.stellar.org"
+
+# Receiving anchors the agent may use, and the asset sent to each.
+anchors:
+  - domain: testanchor.stellar.org
+    asset:
+      code: USDC
+      issuer: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+    # Your business's own SEP-12 customer record with this anchor (KYB done through the anchor's
+    # normal process). Either give the id you already have, or fields to register with the anchor.
+    # senderCustomerId: "<id from the anchor>"
+    # senderFields:
+    #   organization.name: "Example Ltd"
+
+# Caps per asset code. perPayout is required for every anchor asset (the policy fails closed).
+limits:
+  perPayout:
+    USDC: "500"
+  daily:
+    USDC: "1000"      # UTC day, counted from the audit log
+  monthly:
+    USDC: "5000"      # UTC month, counted from the audit log
+  approvalAbove:
+    USDC: "200"       # larger payouts wait for `egress-mcp approve <planId>`
+
+# Receivers a human has approved. The agent refers to them by id and never supplies bank details.
+receivers:
+  - id: acme-supplier
+    label: Acme Supplies Ltd
+    anchor: testanchor.stellar.org
+    # Either an existing SEP-12 customer id ...
+    # customerId: "<id from the anchor>"
+    # ... or SEP-9 fields taken from your own records, registered with the anchor on first payout:
+    fields:
+      first_name: "Replace"
+      last_name: "Me"
+      email_address: "accounts@example.com"
+    # Optional: pay out in another currency (SEP-38 asset identification format).
+    # destinationAsset: "iso4217:NGN"
+    # fundingMethod: "SEPA"
