@@ -7,3 +7,4 @@
 - File-based human approval (`egress-mcp approvals|approve|reject`) bound to a plan hash.
 - Append-only audit log with redaction.
 - Tests through an in-memory MCP client against a local mock anchor and Horizon.
+- Documentation: standalone GitBook-compatible `docs/` (`.gitbook.yaml`, `SUMMARY.md`) with quick start, client setup, guides per reader, tool, policy, CLI and state-file references, threat model, compatibility, limitations, FAQ, troubleshooting and developer guide.

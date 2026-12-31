@@ -27,7 +27,7 @@ git clone https://github.com/Egress90/Egress-mcp
 cd Egress-mcp && npm ci && npm run build
 ```
 
-Requires Node.js 20 or later.
+Requires Node.js 20 or later as declared in `package.json`; the dependencies (`@stellar/stellar-sdk` 17.5, `vitest` 5.1) declare Node.js 22.12 or later, which is the version the documentation was verified on (see [compatibility](docs/project/compatibility.md)).
 
 ## Quick start
 
@@ -90,7 +90,7 @@ Signing goes through the `Signer` interface of the SDK; the environment-key sign
 
 ## Compatibility
 
-Node.js 20 and 22. `@modelcontextprotocol/sdk` 1.32, `@stellar/stellar-sdk` 17.5 (through the Egress SDK).
+Node.js 20 and 22 in the CI matrix; verified locally on Node.js 24.15 (see [compatibility](docs/project/compatibility.md)). `@modelcontextprotocol/sdk` 1.32, `@stellar/stellar-sdk` 17.5 (through the Egress SDK).
 Testnet and local networks.
 
 ## Testing
@@ -122,7 +122,7 @@ Egress MCP covers fiat payouts through anchors under spending policy.
 
 ## Documentation
 
-The GitBook documentation lives in [Egress-sdk/docs](https://github.com/Egress90/Egress-sdk/tree/main/docs).
+The GitBook documentation is in [docs/README.md](docs/README.md) (`.gitbook.yaml` sets the root): [quick start](docs/getting-started/quick-start.md), [client setup](docs/getting-started/client-setup.md), [how it works](docs/concepts/how-it-works.md), guides for [business owners](docs/guides/business-owners.md), [agent builders](docs/guides/agent-builders.md), [embedders](docs/guides/embedding.md) and [reviewers](docs/guides/reviewers.md), the [tool](docs/reference/mcp-tools.md), [policy](docs/reference/policy.md), [CLI](docs/reference/mcp-cli.md) and [state file](docs/reference/state-files.md) references, [threat model](docs/security/threat-model.md), [limitations](docs/project/limitations.md), [troubleshooting](docs/project/troubleshooting.md) and the [developer guide](docs/developer/setup.md). The SDK documentation is in [Egress-sdk/docs](https://github.com/Egress90/Egress-sdk/tree/main/docs).
 Open tasks: [docs/wave-issues.md](docs/wave-issues.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Maintainer
