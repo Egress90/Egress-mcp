@@ -81,6 +81,10 @@ describe("MCP tools", () => {
     expect(r.json?.[0].anchorInfo.funding_methods).toEqual(["SEPA"]);
     expect(r.json?.[0].caps.perPayout).toBe("500");
     expect(r.json?.[0].receivers[0].id).toBe("acme");
+    for (const r0 of r.json?.[0].receivers) {
+      expect(r0).not.toHaveProperty("fields");
+      expect(r0).not.toHaveProperty("customerId");
+    }
   });
 
   it("prepares, executes, and reports status end to end", async () => {
