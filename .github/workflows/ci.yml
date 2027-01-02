@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [20, 22]
+        node: [22, 24]
     steps:
       # Until @egress90/sdk is published to npm, the SDK is a sibling checkout (package.json uses file:../Egress-sdk).
       - uses: actions/checkout@v4
@@ -36,6 +36,4 @@ jobs:
       - working-directory: Egress-mcp
         run: npm run lint
       - working-directory: Egress-mcp
-        run: npm test
-      - working-directory: Egress-mcp
-        run: npm run build
+        run: npm test # builds first: the command-line tests run dist/bin.js
