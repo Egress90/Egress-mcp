@@ -10,7 +10,7 @@ sibling checkout until it is published to npm:
 git clone https://github.com/Egress90/Egress-sdk ../Egress-sdk
 (cd ../Egress-sdk && npm ci && npm run build)
 npm ci
-npm run typecheck && npm run lint && npm test && npm run build
+npm run typecheck && npm run lint && npm test
 ```
 
 `scripts/create-issues.sh` turns each `## ` section of this page into a GitHub
@@ -19,36 +19,6 @@ lines, then `### Summary`, `### Acceptance Criteria` and `### Tech Stack`.
 
 ---
 
-## feat(approval): webhook approval with timeout
-
-- Complexity: High
-- Type: feature
-
-### Summary
-
-Payouts above `limits.approvalAbove` wait for a human to run
-`egress-mcp approve <id>`. Add a second approval channel: the server POSTs the
-approval request (plan summary, amount, receiver label, plan hash) to a
-configured `approval.webhook` URL, and an approver answers with a signed
-response (HMAC with a shared secret from `EGRESS_APPROVAL_SECRET`) to a local
-callback endpoint or by polling a URL. Requests expire after
-`approval.timeoutMinutes` and an expired request counts as rejected.
-
-Affected files: `src/approval.ts`, `src/policy.ts`, `src/service.ts`, `src/bin.ts`, `test/`.
-
-Test command: `npm test`
-
-### Acceptance Criteria
-
-- [ ] The webhook payload and response signature scheme are documented in the README.
-- [ ] A response whose plan hash does not match the stored plan is rejected.
-- [ ] Expired requests never execute; covered by a test with a fake clock.
-- [ ] The file-based CLI approval keeps working.
-
-### Tech Stack
-
-TypeScript, Node `http`/`fetch`, HMAC-SHA256 (`node:crypto`).
-
 ## feat(transport): Streamable HTTP transport with bearer authentication
 
 - Complexity: High
@@ -56,207 +26,178 @@ TypeScript, Node `http`/`fetch`, HMAC-SHA256 (`node:crypto`).
 
 ### Summary
 
-The server speaks MCP over stdio only. Add `egress-mcp serve --http --port N` using
-the MCP SDK's Streamable HTTP transport. It must bind to `127.0.0.1` by default,
-require a bearer token from `EGRESS_HTTP_TOKEN` (constant-time comparison),
-validate the `Origin` and `Host` headers, and refuse to start without a token.
+The server speaks MCP over standard input and output only, so it has to run on the same machine as the agent app. Add
+`egress-mcp serve --http --port N` with the MCP SDK's Streamable HTTP transport. Running the server on another machine is also
+the best way to keep an agent away from the policy and the approvals.
 
-Affected files: `src/bin.ts`, `src/http-server.ts` (new), `README.md`, `test/`.
+It must bind to `127.0.0.1` unless told otherwise, require a token from `EGRESS_HTTP_TOKEN` with a constant-time comparison,
+check the `Origin` and `Host` headers, and refuse to start without a token.
+
+Affected files: `src/bin.ts`, `src/http-server.ts` (new), `test/`, `guide/src/content/docs/getting-started/client-setup.md`,
+`guide/src/content/docs/security/threat-model.md`.
 
 Test command: `npm test`
 
 ### Acceptance Criteria
 
-- [ ] Requests without the token get 401 and never reach a tool.
-- [ ] A test starts the server on an ephemeral port and calls `egress_list_corridors` through the MCP client.
-- [ ] README documents the threat model for exposing the port.
+- [ ] A request without the token gets 401 and never reaches a tool.
+- [ ] A test starts the server on a free port and calls `egress_list_corridors` through the MCP client.
+- [ ] Two sessions at once can't both use the last of a limit, and a test shows it.
+- [ ] The threat model covers the open port.
 
 ### Tech Stack
 
-TypeScript, `@modelcontextprotocol/sdk` (`StreamableHTTPServerTransport`), Node `http`.
+TypeScript, `@modelcontextprotocol/sdk` (`StreamableHTTPServerTransport`), Node.js `http`.
 
-## feat(audit): hash-chained audit log with a verify command
+---
+
+## feat(cli): send payout details the anchor asks for later
 
 - Complexity: Medium
 - Type: feature
 
 ### Summary
 
-`audit.jsonl` is append-only by convention. Make tampering detectable: each entry
-stores `prev` (the SHA-256 of the previous line) and `hash`. Add
-`egress-mcp audit verify` that re-computes the chain and prints the first broken
-line. Existing logs without hashes must keep loading; the chain starts at the first
-hashed entry.
+When an anchor reports `pending_transaction_info_update`, `egress_payout_status` shows the fields, but the server has no way to
+send them. A person has to contact the anchor. `customer update` already does this for details about a receiver. Add
+`egress-mcp transaction update <transactionId> --field name=value` on top of the SDK's `updateTransaction`.
 
-Affected files: `src/audit.ts`, `src/bin.ts`, `test/audit.test.ts` (new).
+It stays a command and not a tool, because an agent shouldn't supply facts to an anchor in the business's name.
+
+Affected files: `src/bin.ts`, `src/service.ts`, `test/service.test.ts`, `test/cli.test.ts`, `test/anchor.ts`,
+`guide/src/content/docs/reference/mcp-cli.md`.
 
 Test command: `npm test`
 
 ### Acceptance Criteria
 
-- [ ] Editing, deleting or reordering a line makes `audit verify` exit non-zero and name the line.
-- [ ] Spend totals for the caps are unchanged.
-- [ ] Concurrent appends from one process never interleave lines.
+- [ ] The command sends only fields that the anchor asked for, and refuses others by name.
+- [ ] If a required field is missing, it lists the names, sends nothing and exits with 1.
+- [ ] The log gets an event with the names of the fields, never the values.
+- [ ] `needs.action` in `egress_payout_status` names the command.
 
 ### Tech Stack
 
-TypeScript, `node:crypto`, JSON Lines.
+TypeScript, SEP-31, Vitest.
 
-## feat(policy): per-receiver caps and a rolling 24-hour window
+---
+
+## feat(webhook): tell a person when a payout fails
 
 - Complexity: Medium
 - Type: feature
 
 ### Summary
 
-Caps are per asset and use calendar UTC day and month. Add optional per-receiver
-`limits` (per payout and daily) and an option `window: rolling` that measures the
-daily cap over the last 24 hours. Prepare and execute must both explain which cap
-blocked a payout.
+A payment with an unclear result is written to the log as `payout_pay_failed`, and someone has to look. Nobody is told. Add an
+optional `notify.url` to the policy. The server sends a signed message there for the events a person has to act on:
+`payout_pay_failed`, `payout_customer_info_needed`, `payout_transaction_info_needed` and `payout_refunded`.
 
-Affected files: `src/policy.ts`, `src/audit.ts`, `src/service.ts`, `policy.example.yaml`, `test/policy.test.ts`.
+Reuse the signing in `src/webhook.ts`, with its own word in the signed text, so a notification can't be used as an approval
+request or a decision.
+
+Affected files: `src/policy.ts`, `src/webhook.ts`, `src/service.ts`, `test/webhook.test.ts`, `policy.example.yaml`,
+`guide/src/content/docs/reference/policy.md`.
 
 Test command: `npm test`
 
 ### Acceptance Criteria
 
-- [ ] Policy schema, example file and README describe the new fields.
-- [ ] Boundary tests: exactly at the cap, one stroop over, window edge.
-- [ ] Policies without the new fields behave exactly as before.
+- [ ] A notification that can't be delivered never stops or repeats a payout. It is logged.
+- [ ] The message holds ids, amounts, the outcome and the Stellar hash, and no receiver details or secrets.
+- [ ] `verifyWebhook` accepts it only as a notification.
+- [ ] Tests cover a good delivery, an error answer and a service that doesn't answer.
 
 ### Tech Stack
 
-TypeScript, `zod`, `yaml`.
+TypeScript, HMAC-SHA256 (`node:crypto`), Zod, Vitest.
 
-## feat(policy): return refunded payouts to the caps
+---
+
+## feat(audit): export the log for bookkeeping
 
 - Complexity: Medium
 - Type: feature
 
 ### Summary
 
-Every submitted payout counts against the caps even if the anchor later refunds it.
-When `egress_payout_status` sees `refunded` (or `expired`/`error` for a payout that
-never left Stellar), write a `payout_refunded` audit entry and subtract the refunded
-amount from the daily and monthly totals of the window in which it was spent.
+The log has one line for each event, so a payout is spread over several lines. A bookkeeper wants one row for each payout.
+Add `egress-mcp audit export --format csv|json [--from DATE] [--to DATE]`, which joins the events of a payout.
 
-Affected files: `src/audit.ts`, `src/service.ts`, `test/service.test.ts`.
+Check the chain first, and refuse to export a broken log unless `--force` is given.
 
-Test command: `npm test`
-
-### Acceptance Criteria
-
-- [ ] A refunded payout frees its budget exactly once, however often status is polled.
-- [ ] Partial refunds (`refunds.amount_refunded`) are handled.
-- [ ] Documented in the README policy section.
-
-### Tech Stack
-
-TypeScript, SEP-31 `refunds` object.
-
-## feat(cli): update a receiver's SEP-12 record after pending_customer_info_update
-
-- Complexity: Medium
-- Type: feature
-
-### Summary
-
-When the anchor reports `pending_customer_info_update`, the server shows what is
-missing but a human has to edit the policy file and there is no way to resend it.
-Add `egress-mcp customer update <receiverId> <transactionId>` that reads the
-fields the anchor listed from `GET /customer`, takes the values from the receiver's
-`fields` in the policy file (never from the agent), and sends SEP-12 `PUT /customer`
-with the `transaction_id`.
-
-Affected files: `src/bin.ts`, `src/service.ts`, `test/service.test.ts`.
+Affected files: `src/export.ts` (new), `src/bin.ts`, `test/audit.test.ts`, `test/cli.test.ts`,
+`guide/src/content/docs/reference/mcp-cli.md`.
 
 Test command: `npm test`
 
 ### Acceptance Criteria
 
-- [ ] Missing values are listed and nothing is sent when any required field is absent.
-- [ ] The action is written to the audit log without the field values.
-- [ ] Tested against the mock anchor.
+- [ ] One row for each payout: date, receiver id, anchor, asset, amount, refunded amount, last known status, approver,
+      transaction id and Stellar hash.
+- [ ] The CSV is safe to open in a spreadsheet: quotes and commas are escaped, and a value that starts with `=`, `+`, `-` or
+      `@` can't run as a formula.
+- [ ] Payouts with an unclear result are marked, not left out.
+- [ ] The sum of the exported amounts, less refunds, equals what the limits counted for the same month.
 
 ### Tech Stack
 
-TypeScript, SEP-12, `@egress90/sdk`.
+TypeScript, Node.js, CSV (RFC 4180), Vitest.
 
-## feat(signer): load a signer from a module
+---
 
-- Complexity: Medium
-- Type: feature
-
-### Summary
-
-Only a local key from `EGRESS_SENDER_SECRET` is supported. Add `EGRESS_SIGNER_MODULE`:
-a path or package name whose default export is a function returning a `Signer`
-(`publicKey()`, `signTransaction()`), so KMS and wallet backends can be added
-without changing this repository. Ship `examples/signer-module.mjs` that wraps a
-local key, and refuse to start when both variables are set.
-
-Affected files: `src/signer.ts`, `src/bin.ts`, `examples/`, `README.md`, `test/`.
-
-Test command: `npm test`
-
-### Acceptance Criteria
-
-- [ ] The module is validated (has both methods, public key is a valid `G...`) before the server starts.
-- [ ] Errors never print the secret or module contents.
-- [ ] Documented with the security caveats of loading code from a path.
-
-### Tech Stack
-
-TypeScript, dynamic `import()`.
-
-## test(policy): table-driven tests for invalid policy files
+## feat(server): tool annotations and structured results
 
 - Complexity: Trivial
-- Type: test
+- Type: feature
 
 ### Summary
 
-`parsePolicy()` validates the policy with zod, but only a few invalid files are tested.
-Add a table of invalid policies (unknown anchor in a receiver, missing `perPayout`,
-non-decimal amounts, more than 7 decimals, duplicate receiver ids, empty anchors)
-and assert the error message names the offending field. Fix gaps the table exposes
-(duplicate receiver ids are currently accepted).
+MCP lets a tool say whether it only reads and whether it changes something outside, so that an agent app can ask for
+permission at the right moment. It also lets a tool return typed data next to the text. The five tools do neither.
 
-Affected files: `src/policy.ts`, `test/policy.test.ts`.
+Add annotations to each tool, an `outputSchema`, and `structuredContent` that matches it. Keep the JSON text for apps that read
+only that.
+
+Affected files: `src/server.ts`, `test/service.test.ts`, `guide/src/content/docs/reference/mcp-tools.md`.
 
 Test command: `npm test`
 
 ### Acceptance Criteria
 
-- [ ] At least ten invalid cases with the expected message fragment.
-- [ ] Duplicate receiver ids and duplicate anchor domains are rejected.
+- [ ] `egress_execute_payout` is marked as changing things and not repeatable. The reading tools are marked as read-only.
+- [ ] Every answer in `service.test.ts` passes its schema, including all five results of `egress_execute_payout`.
+- [ ] The names of the annotations are checked against the current MCP specification.
+- [ ] The tools page lists the annotations.
 
 ### Tech Stack
 
-TypeScript, `zod`, `vitest`.
+TypeScript, `@modelcontextprotocol/sdk`, Zod, Vitest.
 
-## docs(policy): reference page for every policy field
+---
+
+## docs(setup): a tested guide for one agent app
 
 - Complexity: Trivial
 - Type: docs
 
 ### Summary
 
-`policy.example.yaml` shows a policy but the meaning of each field, how amounts are
-counted, and which checks run at prepare versus execute time are only in code.
-Write `docs/policy-reference.md` with a table of fields (type, required, default,
-effect), the evaluation order, and three worked examples with numbers (a payout inside
-the caps, one that needs approval, one that is denied by the daily cap).
+The setup page shows a general configuration block, because no particular agent app was tried. Pick one app that can start a
+local MCP server, connect Egress to it with a test key, and write down exactly what worked.
 
-Affected files: `docs/policy-reference.md` (new), `README.md`.
+Affected files: `guide/src/content/docs/getting-started/` (a new page), `guide/astro.config.mjs`,
+`guide/src/content/docs/project/compatibility.md`.
 
-Test command: `npm run lint`
+Test command: `cd guide && npm run build`
 
 ### Acceptance Criteria
 
-- [ ] Every field in `src/policy.ts` is listed.
-- [ ] The worked examples match the behaviour of `evaluate()`; add a test that runs them.
+- [ ] The page names the app's version, the operating system and the date.
+- [ ] It says where the configuration goes, and how to see the server's error output in that app.
+- [ ] It says how to keep that app's agent away from the policy and the state folder, or that the app can't do it.
+- [ ] A short transcript shows the corridor list and a refused payout, with no real key or address.
 
 ### Tech Stack
 
-Markdown, TypeScript, `vitest`.
+Markdown, Starlight, MCP.
