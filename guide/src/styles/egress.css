@@ -1,0 +1,33 @@
+:root {
+  --sl-color-accent-low: #0c2f2a;
+  --sl-color-accent: #0f8f78;
+  --sl-color-accent-high: #a7ecdc;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #d3f5ec;
+  --sl-color-accent: #0b7a66;
+  --sl-color-accent-high: #0a3d34;
+}
+/* Wide tables scroll inside themselves on a phone, and long code names may wrap. */
+.sl-markdown-content table {
+  display: block;
+  overflow-x: auto;
+}
+.sl-markdown-content td code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem) {
+  .sl-markdown-content td:first-child {
+    min-width: 8rem;
+  }
+  .sl-markdown-content td:not(:first-child) {
+    min-width: 12rem;
+  }
+}
+pre.mermaid {
+  background: none;
+  border: 0;
+  overflow-x: auto;
+  text-align: center;
+  white-space: pre-wrap;
+}
