@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluate, parsePolicy, toStroops, fromStroops } from "../src/index.js";
+import { evaluate, loadPolicy, parsePolicy, toStroops, fromStroops } from "../src/index.js";
 
 const yaml = (extra = "") => `
 anchors:
@@ -44,6 +44,41 @@ describe("policy", () => {
     expect(evaluate(p, { ...req, receiverId: "x" }, none).allowed).toBe(false);
     expect(evaluate(p, { ...req, anchor: "evil.example" }, none).allowed).toBe(false);
     expect(evaluate(p, { ...req, assetCode: "EURC" }, none).allowed).toBe(false);
+  });
+  const G = "issuer: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+  const change = (from: string, to: string) => {
+    const text = yaml();
+    expect(text).toContain(from);
+    return text.replace(from, to);
+  };
+  it.each<[string, string, RegExp]>([
+    ["a misspelled cap", change("approvalAbove", "aprovalAbove"), /limits: Unrecognized key: "aprovalAbove"/],
+    ["an unknown top-level key", yaml("limit: {}"), /Unrecognized key: "limit"/],
+    ["an unknown receiver key", change("customerId: c1", "customerid: c1"), /receivers\.0: Unrecognized key/],
+    ["a receiver listed twice", yaml("  - { id: r1, anchor: a.example }"), /receiver r1 is listed twice/],
+    ["an anchor listed twice", change("limits:", `  - { domain: a.example, asset: { code: USDC, ${G} } }\nlimits:`), /anchor a\.example is listed twice/],
+    ["a receiver on an unknown anchor", change("anchor: a.example, customerId", "anchor: b.example, customerId"), /b\.example/],
+    ["a cap for an asset no anchor takes", change('daily: { USDC: "800" }', 'daily: { USDT: "800" }'), /limits\.daily\.USDT matches no anchor asset/],
+    ["a negative cap", change('"800"', '"-1"'), /limits\.daily\.USDC/],
+    ["more than seven decimals", change('"800"', '"1.12345678"'), /limits\.daily\.USDC/],
+    ["a number instead of a string", change('"800"', "800"), /limits\.daily\.USDC/],
+    ["an unknown window", change("limits:", "limits:\n  window: weekly"), /limits\.window/],
+    ["no anchors", "anchors: []\nreceivers: []", /anchors/],
+    ["an approval webhook over plain HTTP", yaml("approval: { webhook: { url: 'http://x.example/a', decisionUrl: 'https://x.example/{id}' } }"), /approval\.webhook\.url: must use https/],
+    ["a decision URL without {id}", yaml("approval: { webhook: { url: 'https://x.example/a', decisionUrl: 'https://x.example/b' } }"), /must contain \{id\}/],
+    ["a zero approval timeout", yaml("approval: { timeoutMinutes: 0 }"), /approval\.timeoutMinutes/],
+  ])("refuses %s", (_name, text, message) => {
+    expect(() => parsePolicy(text)).toThrow(message);
+  });
+  it("loads the example policy that ships with the package", () => {
+    expect(loadPolicy("policy.example.yaml").receivers).toHaveLength(1);
+  });
+  it("applies a receiver's own caps on top of the shared ones", () => {
+    const q = parsePolicy(change("customerId: c1", 'customerId: c1, limits: { perPayout: "150", daily: "200" }'));
+    expect(evaluate(q, { ...req, amount: "151" }, none).reasons).toEqual(["amount exceeds the per-payout cap of 150 USDC for receiver r1"]);
+    const spent = { ...none, receiverDaily: toStroops("150") };
+    expect(evaluate(q, { ...req, amount: "50" }, spent).allowed).toBe(true);
+    expect(evaluate(q, { ...req, amount: "50.0000001" }, spent).reasons[0]).toMatch(/daily cap of 200 USDC for receiver r1/);
   });
   it("fails closed without a per-payout cap and refuses mainnet", () => {
     expect(() => parsePolicy(yaml().replace('perPayout: { USDC: "500" }', "perPayout: {}"))).toThrow(/perPayout/);
