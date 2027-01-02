@@ -1,47 +1,63 @@
-# Egress policy file. Humans own this file; the agent can only read its effects.
-# Copy to policy.yaml and point EGRESS_POLICY at it. Amounts are decimal strings (max 7 places)
-# in the Stellar asset that is sent to the anchor, keyed by asset code.
+# Egress policy. People edit this file; the agent only meets its effects.
+# Copy it to policy.yaml, point EGRESS_POLICY at it, and run: egress-mcp policy check
+# Every key: https://egress90.github.io/Egress-mcp/reference/policy/
+#
+# Write amounts in quotes, with at most 7 decimal places. They are in the asset sent to the anchor.
 
-# Optional. Defaults to the Stellar testnet. Mainnet passphrases are refused in this release.
+# Optional. The Stellar test network is the default, and the public network is refused.
 network:
   passphrase: "Test SDF Network ; September 2015"
   horizonUrl: "https://horizon-testnet.stellar.org"
 
-# Receiving anchors the agent may use, and the asset sent to each.
+# The anchors the agent may use, and the asset sent to each.
 anchors:
   - domain: testanchor.stellar.org
     asset:
       code: USDC
       issuer: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
-    # Your business's own SEP-12 customer record with this anchor (KYB done through the anchor's
-    # normal process). Either give the id you already have, or fields to register with the anchor.
+    # Your own customer record at the anchor: its id, or the details to register with.
     # senderCustomerId: "<id from the anchor>"
     # senderFields:
     #   organization.name: "Example Ltd"
 
-# Caps per asset code. perPayout is required for every anchor asset (the policy fails closed).
+# perPayout is required for every asset above.
 limits:
   perPayout:
     USDC: "500"
   daily:
-    USDC: "1000"      # UTC day, counted from the audit log
+    USDC: "1000"
   monthly:
-    USDC: "5000"      # UTC month, counted from the audit log
+    USDC: "5000"
+  # A payout above this waits for a person. Without it, nothing waits.
   approvalAbove:
-    USDC: "200"       # larger payouts wait for `egress-mcp approve <planId>`
+    USDC: "200"
+  # A day is the UTC date (calendar) or the last 24 hours (rolling).
+  window: calendar
 
-# Receivers a human has approved. The agent refers to them by id and never supplies bank details.
+# Optional. How long a person has to decide, and your own service to ask them.
+# The webhook needs EGRESS_APPROVAL_SECRET.
+# approval:
+#   timeoutMinutes: 120
+#   webhook:
+#     url: https://approvals.example.com/requests
+#     decisionUrl: https://approvals.example.com/decisions/{id}
+
+# Who may be paid. Take the details from your own records, never from an email.
 receivers:
   - id: acme-supplier
     label: Acme Supplies Ltd
     anchor: testanchor.stellar.org
-    # Either an existing SEP-12 customer id ...
+    # Their customer id at the anchor ...
     # customerId: "<id from the anchor>"
-    # ... or SEP-9 fields taken from your own records, registered with the anchor on first payout:
+    # ... or their details, by the names in SEP-9:
     fields:
       first_name: "Replace"
       last_name: "Me"
       email_address: "accounts@example.com"
-    # Optional: pay out in another currency (SEP-38 asset identification format).
+    # Optional: another currency, and how it is paid out.
     # destinationAsset: "iso4217:NGN"
-    # fundingMethod: "SEPA"
+    # fundingMethod: "bank_account"
+    # Optional: limits for this receiver, on top of the ones above.
+    # limits:
+    #   perPayout: "300"
+    #   daily: "600"
