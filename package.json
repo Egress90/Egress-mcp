@@ -1,6 +1,6 @@
 {
   "name": "@egress90/mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server that lets AI agents pay out fiat through Stellar anchors (SEP-31) under spending policies, allowlists and human approval.",
   "type": "module",
   "license": "Apache-2.0",
@@ -23,7 +23,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "start": "node dist/bin.js",
-    "pretest": "npm run build"
+    "pretest": "npm run build",
+    "demo": "tsx examples/local-session.ts"
   },
   "dependencies": {
     "@egress90/sdk": "file:../Egress-sdk",
@@ -36,11 +37,16 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
     "eslint": "^10.16.0",
+    "tsx": "^4.23.18",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
   },
   "overrides": {
     "axios": "^1.22.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Egress90/Egress-mcp.git"
   }
 }
