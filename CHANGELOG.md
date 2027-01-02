@@ -1,10 +1,32 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.2.0
 
-- MCP server (stdio) with `egress_list_corridors`, `egress_get_quote`, `egress_prepare_payout`, `egress_execute_payout`, `egress_payout_status`.
-- Policy file: allowlisted anchors, assets and receivers; per-payout, daily and monthly caps per asset; approval threshold.
-- File-based human approval (`egress-mcp approvals|approve|reject`) bound to a plan hash.
-- Append-only audit log with redaction.
-- Tests through an in-memory MCP client against a local mock anchor and Horizon.
-- Documentation: standalone GitBook-compatible `docs/` (`.gitbook.yaml`, `SUMMARY.md`) with quick start, client setup, guides per reader, tool, policy, CLI and state-file references, threat model, compatibility, limitations, FAQ, troubleshooting and developer guide.
+### Added
+
+- Approval through a webhook of your own, signed in both directions.
+- A time limit for approvals.
+- A log in which each line is chained to the one before, and `audit verify`.
+- Limits for one receiver, and a daily limit over the last 24 hours.
+- Refunded payouts come back to the limits.
+- `customer update`, to send details an anchor asked for.
+- `EGRESS_SIGNER_MODULE`, to sign with a key service.
+- `policy check`.
+- `npm run demo`, and an example of an approval service.
+
+### Changed
+
+- Unknown keys, doubles and limits for unused assets in the policy are refused.
+- A damaged log line stops payouts.
+- Payouts are checked by SDK 0.2.0 before they are paid. A failed payment is logged with its outcome.
+- `execute` handles one payout at a time.
+- Node.js 22.12 or later is required.
+
+### When you update from 0.1.0
+
+- Run `egress-mcp policy check` before you restart.
+- Update and build the SDK first.
+
+## 0.1.0
+
+The first version: five tools, the policy file, approval on the command line and the audit log.

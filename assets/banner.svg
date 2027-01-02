@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Egress MCP: Let an AI agent pay, inside limits a person sets">
+  <rect width="1200" height="300" rx="20" fill="#0b2f29"/>
+  <g transform="translate(70 86) scale(2)">
+    <rect width="64" height="64" rx="14" fill="#0b7a66"/>
+    <path d="M36 14H20a4 4 0 0 0-4 4v28a4 4 0 0 0 4 4h16" fill="none" stroke="#d3f5ec" stroke-width="5" stroke-linecap="round"/>
+    <path d="M28 32h22M41 22l10 10-10 10" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="240" y="150" font-size="68" font-weight="700" fill="#fff">Egress MCP</text>
+    <text x="243" y="200" font-size="28" fill="#b9e6da">Let an AI agent pay, inside limits a person sets</text>
+  </g>
+</svg>

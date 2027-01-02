@@ -1,136 +1,108 @@
-# Egress MCP
+<p align="center"><img src="assets/banner.svg" alt="Egress MCP: let an AI agent pay, inside limits a person sets" width="100%"></p>
 
 [![CI](https://github.com/Egress90/Egress-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Egress90/Egress-mcp/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-egress90.github.io-0b7a66)](https://egress90.github.io/Egress-mcp/)
+[![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
+![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933)
+![Stellar test network only](https://img.shields.io/badge/stellar-test%20network%20only-orange)
 
-An MCP server that lets AI agents pay out fiat through Stellar anchors (SEP-31), inside spending policies that
-humans control.
+An [MCP](https://modelcontextprotocol.io) server that lets an AI agent pay suppliers and staff in their own currency, through
+Stellar anchors. A person writes down who may be paid and how much. The agent can't change that list, go over the limits or
+approve its own large payouts.
 
-## Why it matters for Stellar
+It is one half of Egress. [Egress-sdk](https://github.com/Egress90/Egress-sdk) does the payment underneath.
 
-Agent payment tooling on Stellar (x402, MPP) moves USDC between on-chain parties. A business's agent also has to pay
-suppliers and invoices in local currency. Stellar anchors do this with SEP-31, and the flow (SEP-1, SEP-10, SEP-12,
-SEP-38, SEP-31) is what the [Egress SDK](https://github.com/Egress90/Egress-sdk) implements. This server puts that SDK
-behind five MCP tools and enforces limits **before anything is signed**, so the agent cannot override them.
+> **Early software.** Nobody independent has reviewed it, and it has not completed a payout through a live anchor. It works on
+> the Stellar test network only. See [limits and what's next](https://egress90.github.io/Egress-mcp/project/limitations/).
 
-The business is the sending customer: it completes KYB with the anchor through the anchor's normal process. Egress
-does not verify identities or invent customer data; receiver records are written by humans in the policy file.
+## Try it
 
-## Install
-
-The SDK is not on npm yet, so build both repositories side by side:
+You need Node.js 22.12 or later. No account and no network are needed after the install.
 
 ```sh
 git clone https://github.com/Egress90/Egress-sdk
 git clone https://github.com/Egress90/Egress-mcp
 (cd Egress-sdk && npm ci && npm run build)
-cd Egress-mcp && npm ci && npm run build
+cd Egress-mcp
+npm ci
+npm test
+npm run demo
 ```
 
-Requires Node.js 20 or later as declared in `package.json`; the dependencies (`@stellar/stellar-sdk` 17.5, `vitest` 5.1) declare Node.js 22.12 or later, which is the version the documentation was verified on (see [compatibility](docs/project/compatibility.md)).
-
-## Quick start
-
-1. Copy `policy.example.yaml` to `policy.yaml` and edit anchors, receivers and caps.
-2. Set the environment (names are in `.env.example`):
-
-   ```sh
-   export EGRESS_POLICY=./policy.yaml
-   export EGRESS_SENDER_SECRET=S...   # a testnet secret key
-   ```
-
-3. Add the server to your MCP client (stdio):
-
-   ```json
-   {
-     "mcpServers": {
-       "egress": {
-         "command": "node",
-         "args": ["/path/to/Egress-mcp/dist/bin.js"],
-         "env": { "EGRESS_POLICY": "/path/to/policy.yaml", "EGRESS_SENDER_SECRET": "S..." }
-       }
-     }
-   }
-   ```
-
-4. Approve large payouts as a human:
-
-   ```sh
-   node dist/bin.js approvals          # list requests
-   node dist/bin.js approve <planId>   # or: reject <planId>
-   ```
-
-## Tools
-
-| Tool | Purpose |
-|---|---|
-| `egress_list_corridors` | Allowlisted anchors with limits, fees and funding methods, the receivers, and the caps in force |
-| `egress_get_quote` | SEP-38 indicative price (or a firm quote) for a receiver's destination currency |
-| `egress_prepare_payout` | Validates receiver, anchor limits and policy; returns a plan; never pays |
-| `egress_execute_payout` | Executes a prepared plan: policy re-checked, approval required above the threshold |
-| `egress_payout_status` | Anchor status, including what a human must supply when the anchor needs more information |
-
-## Policy and safety
-
-Enforced in the server, in this order, before signing: allowlisted anchor, asset and receiver; per-payout cap; daily and
-monthly caps per asset (counted from the audit log, UTC); human approval above a threshold. Every action is appended to
-`<state dir>/audit.jsonl` with keys and tokens redacted. Approvals are files bound to a hash of the reviewed plan.
-Submitted payouts count against the caps immediately, and a refund does not give the budget back.
-The policy fails closed: an anchor asset without a `perPayout` cap does not load, and mainnet passphrases are refused.
-
-## Configuration
-
-| Name | Purpose |
-|---|---|
-| `EGRESS_POLICY` | Path to the policy YAML (required to serve) |
-| `EGRESS_SENDER_SECRET` | Testnet secret key of the business account (development signer) |
-| `EGRESS_STATE_DIR` | Audit log, plans and approvals. Default `./.egress` |
-
-Signing goes through the `Signer` interface of the SDK; the environment-key signer is for development.
-
-## Compatibility
-
-Node.js 20 and 22 in the CI matrix; verified locally on Node.js 24.15 (see [compatibility](docs/project/compatibility.md)). `@modelcontextprotocol/sdk` 1.32, `@stellar/stellar-sdk` 17.5 (through the Egress SDK).
-Testnet and local networks.
-
-## Testing
-
-```sh
-npm run typecheck && npm run lint && npm test && npm run build
+```text
+agent   pay acme 50 USDC
+server  submitted, transaction tx-1
+anchor  pending_receiver
+agent   pay acme 600 USDC
+server  refused: amount exceeds the per-payout cap of 500 USDC
+agent   pay someone-else 50 USDC
+server  refused: receiver someone-else is not allowlisted
+agent   pay acme 300 USDC
+server  approval_required
+person  approves it on the command line
+server  submitted
+log     13 lines, chain intact
 ```
 
-Tests drive the real MCP server through an in-memory MCP client against a local mock anchor (stellar.toml, SEP-10 with
-real challenge transactions, SEP-12, SEP-31, SEP-38) and a local Horizon stand-in. They cover caps, allowlists,
-approval, quotes, anchor information requests, one-time execution and audit redaction.
+Next: [connect it to your agent app, safely](https://egress90.github.io/Egress-mcp/getting-started/client-setup/).
 
-## Current limitations
+## How it works
 
-- stdio transport only; the Streamable HTTP transport is a [Wave issue](docs/wave-issues.md).
-- Approval is a CLI step (files); webhook approval with timeout is not implemented.
-- The audit log is append-only by convention; hash chaining is not implemented.
-- Only classic payments to `G...` / `M...` destinations (limits of the SDK); SEP-45 contract accounts are not supported.
-- The signer reads a key from the environment; KMS and wallet signers are not included.
-- A full payout against SDF's testnet reference anchor has not been verified. Verified: the full flow against local mock servers.
-- Not audited. Testnet and local networks only.
+```mermaid
+flowchart LR
+  Person -->|writes| Policy[Policy file]
+  Person -->|approves| Server
+  Agent[AI agent] -->|five tools| Server[Egress MCP]
+  Policy --> Server
+  Server --> Log[Audit log]
+  Server --> SDK[Egress SDK]
+  SDK --> Anchor
+  SDK --> Stellar
+  Anchor -->|local currency| Receiver
+```
 
-## Related projects
+| Tool | Does |
+| --- | --- |
+| `egress_list_corridors` | Shows who can be paid, and the limits |
+| `egress_get_quote` | Asks for a price |
+| `egress_prepare_payout` | Checks a payout and saves a plan |
+| `egress_execute_payout` | Checks again, waits for a person if needed, and pays |
+| `egress_payout_status` | Says how far it is |
 
-- [x402 on Stellar](https://stellar.org/blog/foundation-news/x402-on-stellar): pay-per-request USDC payments for agents.
-- [stellar-mcp](https://github.com/ggoldani/stellar-mcp): general Stellar MCP server (accounts, payments, Soroban).
+| A person controls | How |
+| --- | --- |
+| Who | A list of receivers and anchors |
+| How much | Limits per payout, day and month, for everyone and for one receiver |
+| When to be asked | Above an amount, by command line or through [a service of your own](https://egress90.github.io/Egress-mcp/guides/approvals/) |
+| What happened | A log in which a changed line shows |
 
-Egress MCP covers fiat payouts through anchors under spending policy.
+The limits are only as strong as the files behind them: an agent with a terminal on the same machine could approve its own
+payouts. The [threat model](https://egress90.github.io/Egress-mcp/security/threat-model/) says what is protected and what isn't.
 
 ## Documentation
 
-The GitBook documentation is in [docs/README.md](docs/README.md) (`.gitbook.yaml` sets the root): [quick start](docs/getting-started/quick-start.md), [client setup](docs/getting-started/client-setup.md), [how it works](docs/concepts/how-it-works.md), guides for [business owners](docs/guides/business-owners.md), [agent builders](docs/guides/agent-builders.md), [embedders](docs/guides/embedding.md) and [reviewers](docs/guides/reviewers.md), the [tool](docs/reference/mcp-tools.md), [policy](docs/reference/policy.md), [CLI](docs/reference/mcp-cli.md) and [state file](docs/reference/state-files.md) references, [threat model](docs/security/threat-model.md), [limitations](docs/project/limitations.md), [troubleshooting](docs/project/troubleshooting.md) and the [developer guide](docs/developer/setup.md). The SDK documentation is in [Egress-sdk/docs](https://github.com/Egress90/Egress-sdk/tree/main/docs).
-Open tasks: [docs/wave-issues.md](docs/wave-issues.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+Everything is at **[egress90.github.io/Egress-mcp](https://egress90.github.io/Egress-mcp/)**:
+[for the person in charge](https://egress90.github.io/Egress-mcp/guides/business-owners/) ·
+[for agent builders](https://egress90.github.io/Egress-mcp/guides/agent-builders/) ·
+[the policy file](https://egress90.github.io/Egress-mcp/reference/policy/) ·
+[limits with real numbers](https://egress90.github.io/Egress-mcp/concepts/worked-numbers/) ·
+[commands](https://egress90.github.io/Egress-mcp/reference/mcp-cli/)
+
+## Contribute
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [open issues](https://github.com/Egress90/Egress-mcp/issues). Report a
+security problem [in private](SECURITY.md).
+
+<a href="https://github.com/Egress90/Egress-mcp/graphs/contributors"><img src="https://contrib.rocks/image?repo=Egress90/Egress-mcp" alt="Contributors"></a>
 
 ## Maintainer
 
-[Egress90](https://github.com/Egress90)
+| Name | GitHub | Telegram |
+| --- | --- | --- |
+| cjay | [@Cjay-Cyber-2](https://github.com/Cjay-Cyber-2) | [@cjstixx12](https://t.me/cjstixx12) |
 
-[![Contributors](https://contrib.rocks/image?repo=Egress90/Egress-mcp)](https://github.com/Egress90/Egress-mcp/graphs/contributors)
+Questions are welcome in an [issue](https://github.com/Egress90/Egress-mcp/issues) or on Telegram.
 
-## License
+## Licence
 
-Apache-2.0
+[Apache-2.0](LICENSE)

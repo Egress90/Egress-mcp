@@ -1,34 +1,36 @@
-# Contributing
+# Contribute to Egress-mcp
 
-## Setup
+The full guide is at [egress90.github.io/Egress-mcp/project/contributing](https://egress90.github.io/Egress-mcp/project/contributing/).
+This page is the short version.
 
-You need Node.js 20 or later. The SDK is a sibling checkout until it is published to npm
-(`package.json` uses `file:../Egress-sdk`):
+1. Pick an [issue](https://github.com/Egress90/Egress-mcp/issues) and comment on it before you start.
+2. Fork the repository, make a branch, and set up with Node.js 22.12 or later. The SDK must sit next to it:
 
-```sh
-git clone https://github.com/Egress90/Egress-sdk ../Egress-sdk
-(cd ../Egress-sdk && npm ci && npm run build)
-npm ci
-```
+   ```sh
+   git clone https://github.com/Egress90/Egress-sdk ../Egress-sdk
+   (cd ../Egress-sdk && npm ci && npm run build)
+   npm ci
+   npm test
+   ```
 
-## Before opening a pull request
+3. Write a test that fails without your change. Use the MCP client and the stand-ins in `test/`, not the network.
+4. Update the page in `guide/src/content/docs/` that describes the behaviour, `policy.example.yaml` if it applies, and
+   `CHANGELOG.md`.
+5. Run what the checks run:
 
-Run what CI runs (`.github/workflows/ci.yml`):
+   ```sh
+   npm run typecheck && npm run lint && npm test
+   ```
 
-```sh
-npm run typecheck
-npm run lint
-npm test
-npm run build
-```
+6. Open a pull request that says `Closes #<number>`, with one change in it. Commit messages follow
+   [Conventional Commits](https://www.conventionalcommits.org).
 
-## Guidelines
+## Rules
 
-- One focused change per pull request, with [Conventional Commit](https://www.conventionalcommits.org) messages.
-- Say `Closes #<issue>` in the pull request.
-- Policy checks must stay in the server and run before signing. A change that lets a tool argument loosen a limit will not be accepted.
-- Tests drive the server through the MCP client against the mock anchor in `test/anchor.ts`. Do not call public networks from the default test run.
-- Never commit keys, tokens, `policy.yaml` or `.egress/`. Testnet and local networks only.
-- Update `README.md`, `policy.example.yaml` and `CHANGELOG.md` when behaviour changes.
+- A tool argument never loosens a limit, adds a receiver or approves anything.
+- When in doubt, refuse the payout.
+- Receivers' details stay out of answers, errors and the log.
+- Never commit a key, a `policy.yaml` or a state folder.
+- Give a reason in the pull request for any new runtime dependency.
 
-Open work is listed in [docs/wave-issues.md](docs/wave-issues.md).
+Report security problems [in private](SECURITY.md), not in an issue.

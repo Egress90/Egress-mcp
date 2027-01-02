@@ -1,15 +1,22 @@
 # Security
 
-## Reporting
+## Report a problem
 
-Report vulnerabilities privately through GitHub's "Report a vulnerability" button on this repository's Security tab.
-Do not open a public issue.
+Use **Report a vulnerability** on the [Security tab](https://github.com/Egress90/Egress-mcp/security). Only the maintainers
+can read it. Please don't open a public issue.
 
-## Scope
+Say which version you used, how to repeat the problem, and what an attacker gains. Leave out real keys, tokens and personal
+details. One maintainer reads reports, with no promised response time and no reward.
 
-- The server signs payments with the configured signer. Policy checks (allowlists, caps, approval) run in the server before
-  signing; tool arguments cannot change them. The policy file and state directory must be writable only by the operator.
-- Approvals are files in the state directory. Anyone who can write there can approve a payout: protect it like the key.
-- The development signer reads a secret from `EGRESS_SENDER_SECRET`. Use a dedicated testnet key.
-- Keys and JWTs are redacted from tool errors and audit entries. The audit log is not tamper-evident yet.
-- Mainnet passphrases are refused. The project is not audited.
+## Supported versions
+
+| Version | Fixes |
+| --- | --- |
+| 0.2.x | Yes |
+| 0.1.x | No. Update |
+
+## State of the software
+
+Nobody independent has reviewed this code. It refuses the public Stellar network. Whoever can write to the policy or the state
+folder can approve payouts, so keep both away from the agent. The rest is in the
+[threat model](https://egress90.github.io/Egress-mcp/security/threat-model/).
