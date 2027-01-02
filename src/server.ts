@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { redact } from "@egress90/sdk";
 import { z } from "zod";
 import { EgressService } from "./service.js";
 
 const amount = z.string().regex(/^\d+(\.\d{1,7})?$/).describe("Decimal amount of the Stellar asset, up to 7 decimal places");
+
+/** Version of this package. The file sits one level above both `src` and `dist`. */
+export const VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 async function run(fn: () => Promise<unknown>) {
   try {
@@ -14,7 +18,7 @@ async function run(fn: () => Promise<unknown>) {
   }
 }
 
-export function createServer(service: EgressService, version = "0.1.0"): McpServer {
+export function createServer(service: EgressService, version = VERSION): McpServer {
   const server = new McpServer({ name: "egress-mcp", version });
 
   server.registerTool(
@@ -56,7 +60,7 @@ export function createServer(service: EgressService, version = "0.1.0"): McpServ
     "egress_execute_payout",
     {
       title: "Execute a prepared payout",
-      description: "Pays a prepared plan. The policy is checked again first; above the approval threshold a human must approve it with the egress-mcp CLI.",
+      description: "Pays a prepared plan. The policy is checked again first; above the approval threshold a human must approve it first. Never run the egress-mcp approve command yourself.",
       inputSchema: { planId: z.string() },
     },
     (a) => run(() => service.executePayout(a.planId)),

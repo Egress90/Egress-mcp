@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { keypairSigner } from "@egress90/sdk";
-import { EgressService, createServer, parsePolicy } from "../src/index.js";
+import { EgressService, VERSION, createServer, parsePolicy, type ServiceOptions } from "../src/index.js";
 import { startMockAnchor, type MockAnchor } from "./anchor.js";
 import { startHorizonStub, type HorizonStub } from "./horizon.js";
 
@@ -16,7 +16,7 @@ let dir: string;
 let service: EgressService;
 let client: Client;
 
-const policy = (host: string, horizonUrl: string, receiverExtra = "") =>
+const policy = (host: string, horizonUrl: string, receiverExtra = "", extra = "") =>
   parsePolicy(`
 network: { passphrase: "${Networks.TESTNET}", horizonUrl: "${horizonUrl}" }
 anchors:
@@ -31,10 +31,11 @@ receivers:
     anchor: "${host}"
     fields: { first_name: Acme, email_address: ap@example.com }
     ${receiverExtra}
+${extra}
 `);
 
-async function connect(p: ReturnType<typeof policy>) {
-  service = new EgressService({ policy: p, signer: keypairSigner(Keypair.random()), stateDir: dir });
+async function connect(p: ReturnType<typeof policy>, o: Partial<ServiceOptions> = {}) {
+  service = new EgressService({ policy: p, signer: keypairSigner(Keypair.random()), stateDir: dir, ...o });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await createServer(service).connect(a);
   client = new Client({ name: "test", version: "0" });
@@ -58,6 +59,7 @@ afterAll(async () => {
   await horizon.close();
 });
 beforeEach(async () => {
+  horizon.mode = "ok";
   dir = mkdtempSync(join(tmpdir(), "egress-"));
   await connect(policy(anchor.host, horizon.url));
 });
@@ -184,6 +186,144 @@ describe("MCP tools", () => {
     const raw = JSON.stringify(service.audit.entries());
     expect(raw).not.toMatch(/eyJ/);
     expect(raw).not.toMatch(/\bS[A-Z2-7]{55}\b/);
+  });
+});
+
+/** Prepare and execute one payout of `amount` to acme. */
+async function payout(amount: string, a: MockAnchor = anchor) {
+  const prep = await call("egress_prepare_payout", { anchor: a.host, receiverId: "acme", amount });
+  return { prep, exec: await call("egress_execute_payout", { planId: prep.json?.planId ?? "none" }) };
+}
+const types = () => service.audit.entries().map((e) => e.type);
+const spent = () => Number(service.audit.spent("USDC").daily) / 1e7;
+
+describe("refunds", () => {
+  it("returns a refunded amount to the caps once, partial first and then the rest", async () => {
+    const { exec } = await payout("80");
+    const transactionId = exec.json?.transactionId as string;
+    const tx = anchor.txs.get(transactionId)!;
+    const poll = () => call("egress_payout_status", { transactionId });
+    expect(spent()).toBe(80);
+    tx.fields = { refunds: { amount_refunded: "30", amount_fee: "0", payments: [] } };
+    await poll();
+    await poll();
+    expect(spent()).toBe(50);
+    tx.fields = undefined;
+    tx.status = "refunded";
+    await poll();
+    await poll();
+    expect(spent()).toBe(0);
+    expect(types().filter((t) => t === "payout_refunded")).toHaveLength(2);
+  });
+
+  it("never returns more than was paid", async () => {
+    await payout("20");
+    const { exec } = await payout("20");
+    anchor.txs.get(exec.json?.transactionId)!.fields = { refunds: { amount_refunded: "9999", amount_fee: "0", payments: [] } };
+    await call("egress_payout_status", { transactionId: exec.json?.transactionId });
+    expect(spent()).toBe(20);
+  });
+
+  it.each([
+    ["reject" as const, 0],
+    ["silent" as const, 50],
+  ])("when the transaction expires after a payment that was %s, %d stays counted", async (mode, left) => {
+    horizon.mode = mode;
+    const { exec } = await payout("50");
+    expect(exec.isError).toBe(true);
+    expect(spent()).toBe(50);
+    const failed = service.audit.entries().find((e) => e.type === "payout_pay_failed");
+    expect(failed).toMatchObject({ outcome: mode === "reject" ? "rejected" : "unknown", stellarTransactionHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    anchor.txs.get(failed?.transactionId as string)!.status = "expired";
+    await call("egress_payout_status", { transactionId: failed?.transactionId });
+    expect(spent()).toBe(left);
+  });
+});
+
+describe("limits", () => {
+  it("counts a receiver's own daily cap", async () => {
+    await connect(policy(anchor.host, horizon.url, 'limits: { daily: "60" }'));
+    expect((await payout("40")).exec.json?.status).toBe("submitted");
+    const r = await call("egress_prepare_payout", { anchor: anchor.host, receiverId: "acme", amount: "21" });
+    expect(r.json?.reasons[0]).toMatch(/daily cap of 60 USDC for receiver acme/);
+  });
+
+  it("measures the daily cap over 24 hours with a rolling window", async () => {
+    let now = new Date("2027-03-01T23:30:00Z");
+    const rolling = policy(anchor.host, horizon.url);
+    rolling.limits!.window = "rolling";
+    await connect(rolling, { now: () => now });
+    for (let i = 0; i < 4; i++) await payout("100");
+    const allowed = async () => (await call("egress_prepare_payout", { anchor: anchor.host, receiverId: "acme", amount: "1" })).json?.allowed;
+    now = new Date("2027-03-02T00:30:00Z");
+    expect(await allowed()).toBe(false);
+    now = new Date("2027-03-02T23:31:00Z");
+    expect(await allowed()).toBe(true);
+    rolling.limits!.window = "calendar";
+    now = new Date("2027-03-02T00:30:00Z");
+    expect(await allowed()).toBe(true);
+  });
+});
+
+describe("approval timeout", () => {
+  it("treats a request nobody decided as rejected", async () => {
+    let now = new Date("2027-03-01T10:00:00Z");
+    await connect(policy(anchor.host, horizon.url, "", "approval: { timeoutMinutes: 15 }"), { now: () => now });
+    const { prep, exec } = await payout("150");
+    expect(exec.json).toMatchObject({ status: "approval_required", expiresAt: "2027-03-01T10:15:00.000Z" });
+    now = new Date("2027-03-01T10:15:00Z");
+    expect(() => service.approvals.decide(prep.json?.planId, "approved")).toThrow(/expired/);
+    const r = await call("egress_execute_payout", { planId: prep.json?.planId });
+    expect(r.json?.status).toBe("denied");
+    expect(r.json?.reasons[0]).toMatch(/nobody approved/);
+  });
+});
+
+describe("customer update", () => {
+  const needs = {
+    first_name: { type: "string" },
+    bank_account_number: { type: "string", description: "account" },
+    tax_id: { type: "string", optional: true },
+  };
+  it("lists what is missing, then sends only what was asked for, and logs no values", async () => {
+    const a = await startMockAnchor({ customerFields: needs, status: "pending_customer_info_update" });
+    try {
+      await connect(policy(a.host, horizon.url));
+      const { exec } = await payout("10", a);
+      const id = exec.json?.transactionId as string;
+      expect(JSON.stringify((await call("egress_payout_status", { transactionId: id })).json?.needs)).toContain(`egress-mcp customer update acme ${id}`);
+      const puts = a.customerPuts;
+      expect(await service.updateCustomer("acme", id)).toMatchObject({ status: "missing_fields", missing: [{ name: "bank_account_number" }] });
+      expect(a.customerPuts).toBe(puts);
+      await connect(withBank(a.host));
+      expect(await service.updateCustomer("acme", id)).toEqual({ status: "updated", receiverId: "acme", fields: ["first_name", "bank_account_number"] });
+      expect(a.customerBodies.at(-1)).toContain("0011223344");
+      expect(a.customerBodies.at(-1)).toContain(id);
+      expect(a.customerBodies.at(-1)).not.toContain("ap@example.com");
+      expect(JSON.stringify(service.audit.entries())).not.toContain("0011223344");
+      await expect(service.updateCustomer("acme", "tx-999")).rejects.toThrow(/not a payout to acme/);
+      await expect(service.updateCustomer("other", id)).rejects.toThrow(/not in the policy/);
+    } finally {
+      await a.close();
+    }
+  });
+  const withBank = (host: string) => {
+    const p = policy(host, horizon.url);
+    p.receivers[0]!.fields = { ...p.receivers[0]!.fields, bank_account_number: "0011223344" };
+    return p;
+  };
+});
+
+describe("server details", () => {
+  it("reports the package version and an asset the anchor does not list", async () => {
+    expect(client.getServerVersion()?.version).toBe(VERSION);
+    const a = await startMockAnchor({ unlisted: true });
+    try {
+      await connect(policy(a.host, horizon.url));
+      expect((await call("egress_list_corridors")).json?.[0].enabled).toBe(false);
+    } finally {
+      await a.close();
+    }
   });
 });
 
